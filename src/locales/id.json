@@ -466,7 +466,8 @@
       "save": "perubahan pada acara",
       "delete": "penghapusan acara",
       "reply": "jawaban atas undangan",
-      "dismiss": "pemberitahuan yang dihapus"
+      "dismiss": "pemberitahuan yang dihapus",
+      "detach": "file yang dihapus dari acara"
     },
     "photos": {
       "favorite": "perubahan pada Favorit",
@@ -1459,6 +1460,16 @@
       "added": "Ditambahkan ke {calendar} oleh {name}",
       "changed": "Diubah di {calendar} oleh {name}",
       "deleted": "Dihapus dari {calendar} oleh {name}"
+    },
+    "attachments": {
+      "title": "Lampiran",
+      "countOne": "{count} Lampiran",
+      "countMany": "{count} Lampiran",
+      "add": "Tambah Lampiran…",
+      "choose": "Lampirkan File",
+      "open": "Buka {name}",
+      "remove": "Hapus {name}",
+      "adding": "Melampirkan {name}"
     }
   },
   "contacts": {

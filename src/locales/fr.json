@@ -466,7 +466,8 @@
       "save": "une modification d’événement",
       "delete": "la suppression d’un événement",
       "reply": "une réponse à une invitation",
-      "dismiss": "une notification effacée"
+      "dismiss": "une notification effacée",
+      "detach": "un fichier retiré d’un événement"
     },
     "photos": {
       "favorite": "une modification des favoris",
@@ -1459,6 +1460,16 @@
       "added": "Ajouté à {calendar} par {name}",
       "changed": "Modifié dans {calendar} par {name}",
       "deleted": "Supprimé de {calendar} par {name}"
+    },
+    "attachments": {
+      "title": "Pièces jointes",
+      "countOne": "{count} pièce jointe",
+      "countMany": "{count} pièces jointes",
+      "add": "Ajouter une pièce jointe…",
+      "choose": "Joindre des fichiers",
+      "open": "Ouvrir {name}",
+      "remove": "Supprimer {name}",
+      "adding": "Ajout de {name}"
     }
   },
   "contacts": {

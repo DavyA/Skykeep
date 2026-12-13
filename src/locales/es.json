@@ -466,7 +466,8 @@
       "save": "un cambio en un evento",
       "delete": "la eliminación de un evento",
       "reply": "una respuesta a una invitación",
-      "dismiss": "una notificación descartada"
+      "dismiss": "una notificación descartada",
+      "detach": "un archivo quitado de un evento"
     },
     "photos": {
       "favorite": "un cambio en Favoritas",
@@ -1459,6 +1460,16 @@
       "added": "{name} lo ha añadido a {calendar}",
       "changed": "{name} lo ha cambiado en {calendar}",
       "deleted": "{name} lo ha eliminado de {calendar}"
+    },
+    "attachments": {
+      "title": "Archivos adjuntos",
+      "countOne": "{count} archivo adjunto",
+      "countMany": "{count} archivos adjuntos",
+      "add": "Añadir archivo adjunto…",
+      "choose": "Adjuntar archivos",
+      "open": "Abrir {name}",
+      "remove": "Eliminar {name}",
+      "adding": "Adjuntando {name}"
     }
   },
   "contacts": {

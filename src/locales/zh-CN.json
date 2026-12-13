@@ -466,7 +466,8 @@
       "save": "对日程的更改",
       "delete": "日程的删除",
       "reply": "对邀请的回复",
-      "dismiss": "已清除的通知"
+      "dismiss": "已清除的通知",
+      "detach": "从日程移除的文件"
     },
     "photos": {
       "favorite": "对“个人收藏”的更改",
@@ -1459,6 +1460,16 @@
       "added": "{name} 已添加到“{calendar}”",
       "changed": "{name} 已在“{calendar}”中更改",
       "deleted": "{name} 已从“{calendar}”中删除"
+    },
+    "attachments": {
+      "title": "附件",
+      "countOne": "{count} 个附件",
+      "countMany": "{count} 个附件",
+      "add": "添加附件…",
+      "choose": "附加文件",
+      "open": "打开“{name}”",
+      "remove": "移除“{name}”",
+      "adding": "正在附加“{name}”"
     }
   },
   "contacts": {

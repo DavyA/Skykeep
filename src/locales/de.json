@@ -466,7 +466,8 @@
       "save": "eine Änderung an einem Ereignis",
       "delete": "das Löschen eines Ereignisses",
       "reply": "eine Antwort auf eine Einladung",
-      "dismiss": "eine entfernte Mitteilung"
+      "dismiss": "eine entfernte Mitteilung",
+      "detach": "ein von einem Ereignis entfernter Anhang"
     },
     "photos": {
       "favorite": "eine Änderung an den Favoriten",
@@ -1459,6 +1460,16 @@
       "added": "Von {name} zu {calendar} hinzugefügt",
       "changed": "Von {name} in {calendar} geändert",
       "deleted": "Von {name} aus {calendar} gelöscht"
+    },
+    "attachments": {
+      "title": "Anhänge",
+      "countOne": "{count} Anhang",
+      "countMany": "{count} Anhänge",
+      "add": "Anhang hinzufügen …",
+      "choose": "Dateien anhängen",
+      "open": "{name} öffnen",
+      "remove": "{name} entfernen",
+      "adding": "{name} wird angehängt"
     }
   },
   "contacts": {

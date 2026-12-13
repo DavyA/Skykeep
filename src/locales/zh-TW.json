@@ -466,7 +466,8 @@
       "save": "對行程的變更",
       "delete": "行程的刪除",
       "reply": "對邀請的回覆",
-      "dismiss": "已清除的通知"
+      "dismiss": "已清除的通知",
+      "detach": "從行程移除的檔案"
     },
     "photos": {
       "favorite": "對「喜好項目」的變更",
@@ -1459,6 +1460,16 @@
       "added": "{name} 已加入「{calendar}」",
       "changed": "{name} 已在「{calendar}」中更改",
       "deleted": "{name} 已從「{calendar}」中刪除"
+    },
+    "attachments": {
+      "title": "附件",
+      "countOne": "{count} 個附件",
+      "countMany": "{count} 個附件",
+      "add": "加入附件⋯",
+      "choose": "附加檔案",
+      "open": "打開「{name}」",
+      "remove": "移除「{name}」",
+      "adding": "正在附加「{name}」"
     }
   },
   "contacts": {

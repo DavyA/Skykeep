@@ -466,7 +466,8 @@
       "save": "a change to an event",
       "delete": "an event's deletion",
       "reply": "an answer to an invitation",
-      "dismiss": "a notification cleared"
+      "dismiss": "a notification cleared",
+      "detach": "a file taken off an event"
     },
     "photos": {
       "favorite": "a change to Favorites",
@@ -1459,6 +1460,16 @@
       "added": "Added to {calendar} by {name}",
       "changed": "Changed in {calendar} by {name}",
       "deleted": "Deleted from {calendar} by {name}"
+    },
+    "attachments": {
+      "title": "Attachments",
+      "countOne": "{count} Attachment",
+      "countMany": "{count} Attachments",
+      "add": "Add Attachment…",
+      "choose": "Attach Files",
+      "open": "Open {name}",
+      "remove": "Remove {name}",
+      "adding": "Attaching {name}"
     }
   },
   "contacts": {

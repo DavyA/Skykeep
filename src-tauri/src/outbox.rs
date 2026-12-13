@@ -55,6 +55,7 @@ pub use quince_sync::calendar::{
     record_inbox_dismiss, save_base, store_inbox, waiting_answer, waiting_free, EventDelete,
     EventReply, EventSave, CALENDAR,
 };
+pub use quince_sync::calendar::{record_event_detach, waiting_detached, EventDetach};
 use quince_sync::calendar::{service_shown, ACCOUNT_QUEUE};
 /// Contacts' changes: recorded, laid and sent by the code the phone's engine runs too
 /// (crates/quince-sync). A merge of duplicates is the desktop's own (contacts_merge.rs).
@@ -536,8 +537,9 @@ async fn send_event(
     p: Pending,
 ) -> Result<(), Error> {
     let kept = quince_sync::calendar::send(library, http, root, params, &p).await?;
-    // A save, and an answer — the event as Apple holds it after, its tag the next write's.
-    if p.kind != "save" && p.kind != "reply" {
+    // A save, an answer, and a file taken off — the event as Apple holds it after, its tag the
+    // next write's.
+    if !matches!(p.kind.as_str(), "save" | "reply" | "detach") {
         return Ok(());
     }
     let mut l = library.lock().await;
