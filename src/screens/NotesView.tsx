@@ -8,7 +8,7 @@ import { SearchField } from "../components/SearchField";
 import { PaneTitle } from "../components/PaneTitle";
 import { Unsent, Waiting } from "../components/Unsent";
 import { useOutbox } from "../lib/outbox";
-import { AppWindow, ArrowDownUp, ChevronLeft, Folder, FolderOpen, FolderPlus, ListChecks, LockKeyhole, LockKeyholeOpen, Paperclip, Pin, PinOff, Share, SquarePen, Trash2, Users } from "lucide-react";
+import { AppWindow, ArrowDownUp, ChevronLeft, ChevronRight, Folder, FolderOpen, FolderPlus, ListChecks, LockKeyhole, LockKeyholeOpen, Paperclip, Pin, PinOff, Share, SquarePen, Trash2, Users } from "lucide-react";
 import { pickOpen, pickSave } from "../lib/pick";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { invoke } from "@tauri-apps/api/core";
@@ -89,6 +89,17 @@ const DEFAULT_FOLDER = "DefaultFolder-CloudKit";
  *  what was stored before it did. */
 const wordsOnly = (text: string) => text.replace(/[\uFFFC\u2028]/g, " ").replace(/\s+/g, " ").trim();
 
+/** The folders whose Pinned notes are folded away, as Notes on iPhone remembers it per folder. */
+const PINNED_FOLDED_KEY = "notes.pinnedFolded";
+function keptPinnedFolded(): readonly string[] {
+  try {
+    const kept: unknown = JSON.parse(window.localStorage.getItem(PINNED_FOLDED_KEY) ?? "[]");
+    return Array.isArray(kept) ? kept.filter((f): f is string => typeof f === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 const FOLDERS_KEY = "quince.notes.foldersWidth";
 const clampFolders = (w: number) => Math.round(Math.max(160, Math.min(420, w)));
 function keptFoldersWidth(): number | null {
@@ -168,7 +179,9 @@ function fitFolders(aside: HTMLElement | null): number | null {
  * asks `chosen` itself (lib/chosen), so the arrows draw the two rows they move between.
  */
 const NoteRows = memo(function NoteRows({
-  sections,
+  sections: all,
+  pinnedFolded,
+  onFoldPinned,
   open,
   chosen,
   rowsRef,
@@ -178,6 +191,10 @@ const NoteRows = memo(function NoteRows({
   pictures,
 }: {
   sections: Section[];
+  /** Pinned's notes folded away under its heading. */
+  pinnedFolded: boolean;
+  /** Folds Pinned away or back; none while searching. */
+  onFoldPinned?: () => void;
   /** The open note: its row is drawn wherever the list is scrolled, for the arrows. */
   open: string | null;
   /** The open note, as each row asks it. */
@@ -192,9 +209,17 @@ const NoteRows = memo(function NoteRows({
   pictures: Record<string, string>;
 }) {
   const { t } = useI18n();
+  // Pinned's heading folds its notes away, as Notes on iPhone does. It is a button, so it sits
+  // over the list box rather than in it (a list box holds only options and their groups), and
+  // its notes, folded, are not in the list at all.
+  const pinned = onFoldPinned && all[0]?.key === "pinned" ? all[0] : null;
+  const sections = useMemo(() => (pinned && pinnedFolded ? all.slice(1) : all), [all, pinned, pinnedFolded]);
+  /** Pinned's rows, under the button: no heading among them. */
+  const bare = (section: Section) => pinned !== null && section.key === "pinned";
   // Only the rows in view are drawn (lib/windowed): 10,000 notes were 10,000 rows in the page,
   // made, styled and watched on every open. A line is a row, or the first row of a section with
-  // its heading above it (the first section's heading has no margin over it: a kind of its own).
+  // its heading above it (the first section's heading has no margin over it: a kind of its own,
+  // unless the Pinned button is over it).
   const lines = useMemo(() => {
     const count = sections.reduce((n, s) => n + s.notes.length, 0);
     const kinds = new Uint8Array(count);
@@ -203,14 +228,15 @@ const NoteRows = memo(function NoteRows({
     let line = 0;
     for (const [k, section] of sections.entries()) {
       starts.push(line);
-      if (section.notes.length) kinds[line] = k === 0 ? 2 : 1;
+      const headed = !(pinned && section.key === "pinned");
+      if (section.notes.length && headed) kinds[line] = k === 0 && !pinned ? 2 : 1;
       for (const note of section.notes) {
         at.set(note.guid, line);
         line += 1;
       }
     }
     return { kinds, at, starts, count };
-  }, [sections]);
+  }, [sections, pinned]);
   const openLine = open ? lines.at.get(open) ?? -1 : -1;
   const keep = useMemo(() => [openLine], [openLine]);
   const { parts, span } = useWindowed(rowsRef, { count: lines.count, kinds: lines.kinds, estimate: [52, 82, 80], keep });
@@ -247,7 +273,7 @@ const NoteRows = memo(function NoteRows({
         <NoteRow
           key={note.guid}
           note={note}
-          line={i === 0 ? undefined : n}
+          line={i === 0 && !bare(section) ? undefined : n}
           place={n + 1}
           of={lines.count}
           chosen={chosen}
@@ -261,15 +287,37 @@ const NoteRows = memo(function NoteRows({
     if (gap > 0) rows.push(<div key={`skip-end-${section.key}`} className="list-skip" aria-hidden="true" style={{ height: gap }} />);
     out.push(
       <Fragment key={section.key}>
-        {drawn[first] ? <div className="notes-section" aria-hidden="true" data-line={first}>{section.heading}</div> : null}
+        {drawn[first] && !bare(section) ? (
+          <div className="notes-section" aria-hidden="true" data-line={first}>{section.heading}</div>
+        ) : null}
         <div role="group" aria-label={section.heading}>{rows}</div>
       </Fragment>,
     );
   }
   if (pending > 0) out.push(<div key="skip-foot" className="list-skip" aria-hidden="true" style={{ height: pending }} />);
   return (
-    <div className="note-rows" ref={rowsRef} role="listbox" aria-label={t("sidebar.notes")} data-rows="">
-      {out}
+    <div className="note-rows" ref={rowsRef}>
+      {pinned && (
+        <button
+          type="button"
+          className="notes-section notes-section-fold"
+          aria-expanded={!pinnedFolded}
+          onClick={(e) => {
+            // Folded with the focus on one of its notes, the focus stays on the heading.
+            const at = document.activeElement?.closest<HTMLElement>(".note-row")?.dataset.guid;
+            if (!pinnedFolded && pinned.notes.some((n) => n.guid === at)) e.currentTarget.focus();
+            onFoldPinned?.();
+          }}
+        >
+          <span className="notes-section-name">{pinned.heading}</span>
+          <ChevronRight className="notes-section-chevron" aria-hidden="true" />
+        </button>
+      )}
+      {lines.count > 0 && (
+        <div className="note-list" role="listbox" aria-label={t("sidebar.notes")} data-rows="">
+          {out}
+        </div>
+      )}
     </div>
   );
 });
@@ -473,7 +521,6 @@ export function NotesView() {
   // a sort with a collator over every note on each press (desktop audit H7).
   const now = useClock();
   const sections = useMemo(() => groupNotes(words, notes, new Date(now), listOrder), [words, notes, listOrder, now]);
-  const shownOrder = useMemo(() => sections.flatMap((g) => g.notes.map((n) => n.guid)), [sections]);
   const [openGuid, setOpenGuid] = useState<string | null>(FLOAT);
   /** `openGuid` as last drawn, for work that finishes later — a save landing — to tell whether
    *  the note it was for is still the one on screen. */
@@ -518,6 +565,25 @@ export function NotesView() {
   /** What is typed in the search field. While it holds anything, the list is the results. */
   const [query, setQuery] = useState("");
   const searching = query.trim().length > 0;
+  // Pinned folded away under its heading in this folder (never while searching: a match there
+  // would be hidden). Its notes leave the arrows' order too.
+  const [pinnedFoldedIn, setPinnedFoldedIn] = useState<readonly string[]>(keptPinnedFolded);
+  const pinnedFolded = !searching && pinnedFoldedIn.includes(folder);
+  const foldPinned = useCallback(() => {
+    setPinnedFoldedIn((was) => {
+      const next = was.includes(folder) ? was.filter((f) => f !== folder) : [...was, folder];
+      try {
+        window.localStorage.setItem(PINNED_FOLDED_KEY, JSON.stringify(next));
+      } catch {
+        // Not kept past this window: it still folds now.
+      }
+      return next;
+    });
+  }, [folder]);
+  const shownOrder = useMemo(
+    () => sections.flatMap((g) => (pinnedFolded && g.key === "pinned" ? [] : g.notes.map((n) => n.guid))),
+    [sections, pinnedFolded],
+  );
   /**
    * Where a search looks: every folder, as Notes' search does (Ctrl+Shift+F), or only the
    * folder in front (Ctrl+F). Means nothing in All iCloud, which is every folder already.
@@ -2045,7 +2111,7 @@ export function NotesView() {
 
         {/* One list box of notes, a group per heading: the open note is its selected option.
             The heading is drawn for the eye; the group's name says it to a screen reader. */}
-        <NoteRows sections={sections} open={openGuid} chosen={chosenNote} rowsRef={rowsRef} onPick={pickRow} onMenu={menuRow} found={foundWords} pictures={pictures} />
+        <NoteRows sections={sections} pinnedFolded={pinnedFolded} onFoldPinned={searching ? undefined : foldPinned} open={openGuid} chosen={chosenNote} rowsRef={rowsRef} onPick={pickRow} onMenu={menuRow} found={foundWords} pictures={pictures} />
         {noteMenu && open?.guid === noteMenu.guid && !open.locked && !shared && (
           <RowMenu
             at={noteMenu}
