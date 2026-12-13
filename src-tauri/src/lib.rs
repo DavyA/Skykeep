@@ -8220,6 +8220,8 @@ macro_rules! with_commands {
                 photos::photo_video_zoom,
                 photos::photos_set_flag,
                 photos::photos_shared_albums,
+                photos::photos_album_restore,
+                photos::photos_album_put_back,
                 photos::photos_download,
                 photos::photos_downloads_unfinished,
                 photos::photos_download_forget,
