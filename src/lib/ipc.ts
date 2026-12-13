@@ -203,7 +203,9 @@ export const api = {
   submitCode: (code: string) => invoke<void>("auth_submit_code", { code }),
   twoFactorOptions: () => invoke<TwoFactorOptions>("auth_two_factor_options"),
   /** Waits for the security key to be touched, then signs in with it. */
-  useSecurityKey: () => invoke<void>("auth_use_security_key"),
+  signInWithSecurityKey: () => invoke<void>("auth_use_security_key"),
+  /** The wait for a security key's touch given up. */
+  cancelSecurityKey: () => invoke<void>("auth_cancel_security_key"),
   resendCode: () => invoke<void>("auth_resend_code"),
   /** The code screen is open: Apple sends the code, unless this sign-in already asked. */
   requestCode: () => invoke<void>("auth_request_code"),

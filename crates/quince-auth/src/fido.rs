@@ -73,8 +73,9 @@ fn client_data(challenge: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
-/// Ask the security key to sign Apple's challenge. Blocks until the key is touched, or until
-/// the key itself gives up (about thirty seconds): run it off the async runtime.
+/// Ask the security key to sign Apple's challenge. Blocks until the key is touched, the key
+/// gives up (about thirty seconds), [`WAIT`] runs out, or [`cancel`] is called: run it off the
+/// async runtime.
 pub fn assert(req: &Request) -> Result<Assertion, String> {
     let challenge = unb64(&req.challenge)?;
     let handles = req
@@ -84,6 +85,7 @@ pub fn assert(req: &Request) -> Result<Assertion, String> {
         .collect::<Result<Vec<_>, _>>()?;
     let client_data = client_data(&challenge);
     let cbor = get_assertion_request(&req.rp_id, &Sha256::digest(&client_data), &handles);
+    CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
     let reply = hid::transact(&cbor)?;
     let mut a = parse_assertion(&reply)?;
     // The key may leave the credential out when it was offered only one.
@@ -164,7 +166,18 @@ impl Cbor {
     }
 }
 
+/// How deep a key's answer may nest: getAssertion's is three deep. A device answering deeper
+/// is refused rather than followed down until the thread's stack runs out.
+const DEPTH: usize = 16;
+
 fn decode(b: &mut &[u8]) -> Option<Cbor> {
+    decode_at(b, 0)
+}
+
+fn decode_at(b: &mut &[u8], depth: usize) -> Option<Cbor> {
+    if depth > DEPTH {
+        return None;
+    }
     let (&first, rest) = b.split_first()?;
     *b = rest;
     let major = first >> 5;
@@ -188,14 +201,18 @@ fn decode(b: &mut &[u8]) -> Option<Cbor> {
         1 => Cbor::Int(-1 - i128::from(n)),
         2 => Cbor::Bytes(take(n)?),
         3 => Cbor::Text(String::from_utf8(take(n)?).ok()?),
-        4 => Cbor::Array((0..n).map(|_| decode(b)).collect::<Option<_>>()?),
+        4 => Cbor::Array(
+            (0..n)
+                .map(|_| decode_at(b, depth + 1))
+                .collect::<Option<_>>()?,
+        ),
         5 => Cbor::Map(
             (0..n)
-                .map(|_| Some((decode(b)?, decode(b)?)))
+                .map(|_| Some((decode_at(b, depth + 1)?, decode_at(b, depth + 1)?)))
                 .collect::<Option<_>>()?,
         ),
         // Tags read as what they tag.
-        6 => decode(b)?,
+        6 => decode_at(b, depth + 1)?,
         _ => Cbor::Simple(u8::try_from(n).ok()?),
     })
 }
@@ -248,12 +265,17 @@ mod hid {
     //! the rest a sequence number.
     use std::fs::{self, File, OpenOptions};
     use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
 
     const REPORT: usize = 64;
     const BROADCAST: [u8; 4] = [0xff; 4];
     const INIT: u8 = 0x86;
     const CBOR: u8 = 0x90;
     const KEEPALIVE: u8 = 0xBB;
+    const CANCEL: u8 = 0x11;
     const ERROR: u8 = 0xBF;
 
     /// The first hidraw device whose report descriptor names the FIDO usage page (0xF1D0).
@@ -273,9 +295,11 @@ mod hid {
             ))
             .unwrap_or_default();
             if desc.windows(3).any(|w| w == [0x06, 0xD0, 0xF1]) {
+                // Not blocking: a read waits in `next` with a deadline, never for good.
                 return OpenOptions::new()
                     .read(true)
                     .write(true)
+                    .custom_flags(libc::O_NONBLOCK)
                     .open(format!("/dev/{}", name.to_string_lossy()))
                     .map_err(|_| {
                         "Skykeep isn't allowed to use the security key. If Skykeep runs in a \
@@ -312,11 +336,56 @@ mod hid {
         Ok(())
     }
 
-    /// The answer to `cmd` on `cid`, waiting out keepalives (the key waiting for a touch).
+    /// The next report from the key, waiting at most until `until`, and giving up (and telling
+    /// the key to stop) once [`super::cancel`] is called.
+    fn next(
+        f: &mut File,
+        cid: [u8; 4],
+        pkt: &mut [u8; REPORT],
+        until: Instant,
+    ) -> Result<(), String> {
+        loop {
+            if super::CANCEL.load(Ordering::SeqCst) {
+                if cid != BROADCAST {
+                    let _ = send(f, cid, CANCEL, &[]);
+                }
+                return Err("Cancelled.".into());
+            }
+            match f.read(pkt) {
+                Ok(n) if n == REPORT => return Ok(()),
+                Ok(_) => return Err(lost(std::io::ErrorKind::UnexpectedEof.into())),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(lost(e)),
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                if cid != BROADCAST {
+                    let _ = send(f, cid, CANCEL, &[]);
+                }
+                return Err(
+                    "The security key wasn't touched in time. Select Continue to try again.".into(),
+                );
+            }
+            // Woken by the key's next report, or after a fifth of a second to look at Cancel.
+            let mut fd = libc::pollfd {
+                fd: f.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let slice = left.min(Duration::from_millis(200));
+            let ms = libc::c_int::try_from(slice.as_millis()).unwrap_or(200);
+            // SAFETY: one pollfd, alive for the call.
+            unsafe { libc::poll(&raw mut fd, 1, ms) };
+        }
+    }
+
+    /// The answer to `cmd` on `cid`, waiting out keepalives (the key waiting for a touch), for
+    /// no longer than [`super::WAIT`].
     fn receive(f: &mut File, cid: [u8; 4], cmd: u8) -> Result<Vec<u8>, String> {
+        let until = Instant::now() + super::WAIT;
         let mut pkt = [0u8; REPORT];
         let (len, mut data) = loop {
-            f.read_exact(&mut pkt).map_err(lost)?;
+            next(f, cid, &mut pkt, until)?;
             if pkt[..4] != cid || pkt[4] == KEEPALIVE {
                 continue;
             }
@@ -333,7 +402,7 @@ mod hid {
             break (len, pkt[7..].to_vec());
         };
         while data.len() < len {
-            f.read_exact(&mut pkt).map_err(lost)?;
+            next(f, cid, &mut pkt, until)?;
             if pkt[..4] == cid {
                 data.extend_from_slice(&pkt[5..]);
             }
@@ -364,6 +433,19 @@ mod hid {
     pub fn transact(_: &[u8]) -> Result<Vec<u8>, String> {
         Err("Skykeep can't use security keys on this system yet.".into())
     }
+}
+
+/// Set by [`cancel`]; the wait for a touch looks at it between short waits.
+static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The longest wait for a touch: a little past the key's own (about thirty seconds), so a key
+/// that never answers can't leave the sign-in waiting for good.
+pub const WAIT: std::time::Duration = std::time::Duration::from_secs(35);
+
+/// The wait for a touch given up: the key is told to stop (CTAPHID_CANCEL), and [`assert`]
+/// returns.
+pub fn cancel() {
+    CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// Whether this build can talk to a security key at all.
@@ -411,6 +493,18 @@ mod tests {
         assert!(parse_assertion(&[0x2E])
             .unwrap_err()
             .contains("isn't one added"));
+    }
+
+    #[test]
+    fn an_answer_nested_past_any_assertion_is_refused() {
+        // A device answering arrays inside arrays, 100 deep: refused, not followed down.
+        let mut deep = vec![0x81u8; 100];
+        deep.push(0x00);
+        assert_eq!(decode(&mut deep.as_slice()), None);
+        // As deep as the limit still reads.
+        let mut ok = vec![0x81u8; DEPTH];
+        ok.push(0x00);
+        assert!(decode(&mut ok.as_slice()).is_some());
     }
 
     #[test]
