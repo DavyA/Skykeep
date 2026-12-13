@@ -628,7 +628,8 @@
     "unfoldSection": "Überschrift ausklappen",
     "openInWindow": "Notiz in neuem Fenster öffnen",
     "showFoldersIn": "Ordner in „{name}“ einblenden",
-    "hideFoldersIn": "Ordner in „{name}“ ausblenden"
+    "hideFoldersIn": "Ordner in „{name}“ ausblenden",
+    "movedNamed": "„{name}“ in „Zuletzt gelöscht“ bewegt"
   },
   "photos": {
     "title": "Titel",

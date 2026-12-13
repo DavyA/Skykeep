@@ -628,7 +628,8 @@
     "unfoldSection": "Expand Heading",
     "openInWindow": "Open Note in New Window",
     "showFoldersIn": "Show folders in {name}",
-    "hideFoldersIn": "Hide folders in {name}"
+    "hideFoldersIn": "Hide folders in {name}",
+    "movedNamed": "Moved “{name}” to Recently Deleted"
   },
   "photos": {
     "title": "Title",

@@ -628,7 +628,8 @@
     "resizeList": "Cambiar el ancho de la lista de notas",
     "openInWindow": "Abrir nota en una ventana nueva",
     "showFoldersIn": "Mostrar las carpetas de {name}",
-    "hideFoldersIn": "Ocultar las carpetas de {name}"
+    "hideFoldersIn": "Ocultar las carpetas de {name}",
+    "movedNamed": "Se ha movido “{name}” a “Recién eliminado”"
   },
   "photos": {
     "title": "Título",
