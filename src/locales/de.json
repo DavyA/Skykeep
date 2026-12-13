@@ -468,7 +468,10 @@
     },
     "calendar": {
       "save": "eine Änderung an einem Ereignis",
-      "delete": "das Löschen eines Ereignisses"
+      "delete": "das Löschen eines Ereignisses",
+      "reply": "eine Antwort auf eine Einladung",
+      "dismiss": "eine entfernte Mitteilung",
+      "detach": "ein von einem Ereignis entfernter Anhang"
     },
     "photos": {
       "favorite": "eine Änderung an den Favoriten",
@@ -630,7 +633,8 @@
     "unfoldSection": "Überschrift ausklappen",
     "openInWindow": "Notiz in neuem Fenster öffnen",
     "showFoldersIn": "Ordner in „{name}“ einblenden",
-    "hideFoldersIn": "Ordner in „{name}“ ausblenden"
+    "hideFoldersIn": "Ordner in „{name}“ ausblenden",
+    "movedNamed": "„{name}“ in „Zuletzt gelöscht“ bewegt"
   },
   "photos": {
     "title": "Titel",
@@ -724,6 +728,7 @@
     "favorite": "Favorit",
     "unfavorite": "Kein Favorit",
     "addToAlbum": "Zum Album hinzufügen",
+    "addToSharedAlbum": "Zu geteiltem Album hinzufügen",
     "unhidePhotos": "{count} Fotos einblenden",
     "hidePhotos": "{count} Fotos ausblenden",
     "removePhotosFromAlbum": "{count} Fotos aus Album entfernen",
@@ -860,7 +865,14 @@
     "burstPlace": "Serie · {n} von {count}",
     "timeLeft": "noch {time}",
     "deletedOne": "{count} Objekt gelöscht",
-    "deletedMany": "{count} Objekte gelöscht"
+    "deletedMany": "{count} Objekte gelöscht",
+    "removedOne": "{count} Objekt aus „{album}“ entfernt",
+    "removedMany": "{count} Objekte aus „{album}“ entfernt",
+    "deletedNamed": "„{name}“ gelöscht",
+    "downloadAlbum": "Album laden …",
+    "downloadLibrary": "Mediathek laden …",
+    "chooseDownloadFolder": "Wähle, wo die Fotos gesichert werden",
+    "iCloudPhotos": "iCloud-Fotos"
   },
   "reminders": {
     "suggestDone": "In dieser Liste erledigt",
@@ -1133,6 +1145,47 @@
       "work": "Arbeit",
       "concept": "Konzept",
       "symbol": "Symbol"
+    },
+    "smartRules": {
+      "newSmartList": "Neue intelligente Liste",
+      "matching": "Erinnerungen einschließen, die zutreffen auf",
+      "allFilters": "Alle Filter",
+      "anyFilter": "Einen beliebigen Filter",
+      "anySelectedTag": "Beliebige ausgewählte Tags",
+      "allSelectedTags": "Alle ausgewählten Tags",
+      "anyTag": "Beliebiges Tag",
+      "untagged": "Ohne Tag",
+      "noTags": "Noch keine Tags. Füge zuerst einer Erinnerung eines hinzu.",
+      "chipHint": "Einmal klicken zum Einschließen, erneut zum Ausschließen.",
+      "included": "{name}, eingeschlossen",
+      "leftOut": "{name}, ausgeschlossen",
+      "day": "Datum",
+      "from": "Startdatum",
+      "to": "Enddatum",
+      "count": "Anzahl",
+      "unit": "Einheit",
+      "includePastDue": "Überfällige einschließen",
+      "kept": "Auf einem anderen Gerät gesetzte Filter, etwa ein Ort, bleiben unverändert.",
+      "deleteBody": "Die Erinnerungen darin bleiben in ihren Listen.",
+      "date": {
+        "any": "Beliebiges Datum",
+        "noDate": "Kein Datum",
+        "today": "Heute",
+        "on": "Am",
+        "before": "Vor",
+        "after": "Nach",
+        "between": "Zwischen",
+        "next": "In den nächsten",
+        "past": "In den letzten"
+      },
+      "time": {
+        "any": "Beliebige Uhrzeit",
+        "morning": "Morgens",
+        "afternoon": "Nachmittags",
+        "evening": "Abends",
+        "night": "Nachts",
+        "noTime": "Keine Uhrzeit"
+      }
     }
   },
   "calendar": {
@@ -1386,7 +1439,43 @@
     "rowFifthAlert": "5. Hinweis",
     "thirdAlert": "Dritter Hinweis",
     "fourthAlert": "Vierter Hinweis",
-    "fifthAlert": "Fünfter Hinweis"
+    "fifthAlert": "Fünfter Hinweis",
+    "invite": {
+      "accept": "Annehmen",
+      "maybe": "Vielleicht",
+      "decline": "Ablehnen",
+      "yourAnswer": "Deine Antwort",
+      "seriesTitle": "Auf dieses Ereignis oder alle Ereignisse antworten?",
+      "seriesBody": "Du antwortest auf ein wiederholtes Ereignis. Möchtest du nur auf dieses Ereignis oder auf alle Wiederholungen antworten?"
+    },
+    "inbox": {
+      "title": "Eingang",
+      "show": "Eingang zeigen",
+      "showCountOne": "Eingang zeigen, {count} Einladung",
+      "showCountMany": "Eingang zeigen, {count} Einladungen",
+      "empty": "Keine Mitteilungen",
+      "unknown": "Jemand",
+      "ok": "OK",
+      "from": "Von {name}",
+      "updatedBy": "Geändert von {name}",
+      "cancelled": "Abgesagt von {name}",
+      "repliedAccepted": "{name} hat deine Einladung angenommen",
+      "repliedDeclined": "{name} hat deine Einladung abgelehnt",
+      "repliedMaybe": "{name} hat mit „Vielleicht“ auf deine Einladung geantwortet",
+      "added": "Von {name} zu {calendar} hinzugefügt",
+      "changed": "Von {name} in {calendar} geändert",
+      "deleted": "Von {name} aus {calendar} gelöscht"
+    },
+    "attachments": {
+      "title": "Anhänge",
+      "countOne": "{count} Anhang",
+      "countMany": "{count} Anhänge",
+      "add": "Anhang hinzufügen …",
+      "choose": "Dateien anhängen",
+      "open": "{name} öffnen",
+      "remove": "{name} entfernen",
+      "adding": "{name} wird angehängt"
+    }
   },
   "contacts": {
     "title": "Kontakte",

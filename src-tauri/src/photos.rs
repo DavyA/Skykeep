@@ -1900,6 +1900,38 @@ pub async fn photos_shared_albums(
         .map_err(|e| e.to_string())
 }
 
+/// Photos of the library added to a shared album this account made, as Add to Shared Album
+/// adds them: shown in the album at once, and copied there by Apple behind, through the queue
+/// (quince_sync::shared_albums). Photos the album has already are not added twice. Answers the
+/// photos added.
+#[tauri::command]
+pub async fn photos_shared_album_add(
+    zone: String,
+    ids: Vec<String>,
+    data: State<'_, Data>,
+) -> UiResult<Vec<Photo>> {
+    let added = {
+        let mut library = data.0.lock().await;
+        if !library
+            .shared_albums()
+            .map_err(|e| e.to_string())?
+            .iter()
+            .any(|a| a.zone == zone && a.owned())
+        {
+            return Err("That shared album is no longer there.".into());
+        }
+        quince_sync::shared_albums::record_add(
+            &mut library,
+            &zone,
+            &ids,
+            jiff::Timestamp::now().as_millisecond(),
+        )
+        .map_err(|e| e.to_string())?
+    };
+    crate::outbox::kick();
+    Ok(added)
+}
+
 /// Which library the views show (Both, Personal or Shared), and whether there is a Shared
 /// Library to choose: the switcher shows only when there is.
 #[derive(serde::Serialize)]
@@ -2035,7 +2067,7 @@ pub async fn photos_album_delete(
     id: String,
     auth: State<'_, Auth>,
     data: State<'_, Data>,
-) -> UiResult<()> {
+) -> UiResult<Vec<DeletedAlbum>> {
     let _one = crate::PHOTOS_PASS.lock().await;
     album_of(&data, &id).await?;
     // A folder goes with everything in it, as icloud.com says it will ("…will also delete all
@@ -2063,7 +2095,13 @@ pub async fn photos_album_delete(
         order.push(me.clone());
     }
     let (http, root, params) = crate::cloudkit_context(&auth).await?;
+    let mut gone = Vec::with_capacity(order.len());
     for a in order {
+        let items = data
+            .0
+            .read(|l| l.album_items(&a.id))
+            .await
+            .map_err(|e| e.to_string())?;
         quince_icloud::photos::delete_album(
             &http,
             &root,
@@ -2077,6 +2115,46 @@ pub async fn photos_album_delete(
             .lock()
             .await
             .forget_album(&a.id)
+            .map_err(|e| e.to_string())?;
+        gone.push(DeletedAlbum { album: a, items });
+    }
+    Ok(gone)
+}
+
+/// An album or folder deleted, as Undo needs it back: the album as it was, and its photos at
+/// their positions.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct DeletedAlbum {
+    album: quince_core::photos::Album,
+    items: Vec<(String, i64)>,
+}
+
+/// Undo of Delete Album, as Edit ▸ Undo Delete Album in Photos: the same albums back — a
+/// folder before what was in it — with their photos where they were. Apple keeps a deleted
+/// album as deleted, not gone, so nothing is made anew.
+#[tauri::command]
+pub async fn photos_album_restore(
+    deleted: Vec<DeletedAlbum>,
+    auth: State<'_, Auth>,
+    data: State<'_, Data>,
+) -> UiResult<()> {
+    let _one = crate::PHOTOS_PASS.lock().await;
+    let (http, root, params) = crate::cloudkit_context(&auth).await?;
+    // Deleted deepest first, the folder last: brought back the other way round.
+    for DeletedAlbum { mut album, items } in deleted.into_iter().rev() {
+        let tag = quince_icloud::photos::restore_album(&http, &root, params.clone(), &album.id)
+            .await
+            .map_err(|e| e.to_string())?;
+        album.change_tag = tag.or(album.change_tag);
+        let mut library = data.0.lock().await;
+        library.put_album(&album).map_err(|e| e.to_string())?;
+        library
+            .put_album_items(
+                &items
+                    .into_iter()
+                    .map(|(asset, at)| (album.id.clone(), asset, at))
+                    .collect::<Vec<_>>(),
+            )
             .map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -2133,8 +2211,17 @@ pub async fn photos_album_remove(
     ids: Vec<String>,
     auth: State<'_, Auth>,
     data: State<'_, Data>,
-) -> UiResult<()> {
+) -> UiResult<Vec<(String, i64)>> {
     let _one = crate::PHOTOS_PASS.lock().await;
+    // Where each was, for Undo to put it back there.
+    let were: Vec<(String, i64)> = data
+        .0
+        .read(|l| l.album_items(&album))
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|(asset, _)| ids.contains(asset))
+        .collect();
     let (http, root, params) = crate::cloudkit_context(&auth).await?;
     quince_icloud::photos::remove_from_album(&http, &root, params, &album, &ids)
         .await
@@ -2147,7 +2234,35 @@ pub async fn photos_album_remove(
                 .map(|i| (album.clone(), i))
                 .collect::<Vec<_>>(),
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(were)
+}
+
+/// Undo of Remove from Album, as Photos': the photos back in the album, each where it was.
+#[tauri::command]
+pub async fn photos_album_put_back(
+    album: String,
+    items: Vec<(String, i64)>,
+    auth: State<'_, Auth>,
+    data: State<'_, Data>,
+) -> UiResult<()> {
+    let _one = crate::PHOTOS_PASS.lock().await;
+    album_of(&data, &album).await?;
+    let (http, root, params) = crate::cloudkit_context(&auth).await?;
+    let (placed, done) =
+        quince_icloud::photos::put_back_in_album(&http, &root, params, &album, &items).await;
+    // What went back before a failure is in the album on Apple; the library says so too.
+    data.0
+        .lock()
+        .await
+        .put_album_items(
+            &placed
+                .into_iter()
+                .map(|(asset, at)| (album.clone(), asset, at))
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|e| e.to_string())?;
+    done.map_err(|e| e.to_string())
 }
 
 async fn album_of(data: &State<'_, Data>, id: &str) -> UiResult<quince_core::photos::Album> {
@@ -2882,6 +2997,20 @@ pub async fn photos_upload(
     for p in &paths {
         crate::grants::take_read(p)?;
     }
+    // Into a shared album only one this account made: Apple's way into one it joined is not
+    // proven.
+    if let Some(zone) = shared_zone(album.as_deref()) {
+        let owned = data
+            .0
+            .read(quince_core::Library::shared_albums)
+            .await
+            .map_err(|e| e.to_string())?
+            .iter()
+            .any(|a| a.zone == zone && a.owned());
+        if !owned {
+            return Err("That shared album is no longer there.".into());
+        }
+    }
     let batch = uuid::Uuid::new_v4().to_string();
     let mut files = Vec::new();
     for p in paths {
@@ -3359,14 +3488,19 @@ async fn one(app: &AppHandle, u: quince_core::photos::Upload) -> bool {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((u.id.clone(), u.batch.clone(), handle));
-        let library =
-            quince_icloud::photos::library_zone(&quince_icloud::cloudkit::ZoneClient::new(
-                &http,
-                &ck,
-                quince_icloud::photos::CONTAINER,
-                params.clone(),
-            ))
-            .await;
+        // Into a shared album, straight into its zone, as icloud.com uploads into one.
+        let library = match shared_zone(u.album.as_deref()) {
+            Some(zone) => zone.to_string(),
+            None => {
+                quince_icloud::photos::library_zone(&quince_icloud::cloudkit::ZoneClient::new(
+                    &http,
+                    &ck,
+                    quince_icloud::photos::CONTAINER,
+                    params.clone(),
+                ))
+                .await
+            }
+        };
         let result = futures_util::future::Abortable::new(
             quince_icloud::photos_upload::send(
                 &http,
@@ -3621,10 +3755,14 @@ async fn already_made(
     params: &[(String, String)],
     id: &str,
 ) -> Made {
-    let asset = {
+    let (asset, album) = {
         let data = app.state::<Data>();
         let library = data.0.lock().await;
-        library.upload(id).ok().flatten().and_then(|u| u.asset)
+        library
+            .upload(id)
+            .ok()
+            .flatten()
+            .map_or((None, None), |u| (u.asset, u.album))
     };
     let Some(asset) = asset else {
         return Made::No;
@@ -3635,11 +3773,68 @@ async fn already_made(
         quince_icloud::photos::CONTAINER,
         params.to_vec(),
     );
-    let zone = quince_icloud::photos::library_zone(&zc).await;
+    let zone = match shared_zone(album.as_deref()) {
+        Some(zone) => zone.to_string(),
+        None => quince_icloud::photos::library_zone(&zc).await,
+    };
     match zc.lookup_record(&zone, &asset).await {
         Ok(Some(_)) => Made::Yes(asset),
         Ok(None) => Made::No,
         Err(_) => Made::Unknown,
+    }
+}
+
+/// The shared album an upload goes straight into: its zone, when the upload's album names one
+/// (`SharedCollection-…`) rather than one of the library's own albums.
+fn shared_zone(album: Option<&str>) -> Option<&str> {
+    album.filter(|a| a.starts_with(quince_icloud::shared_collections::ZONE_PREFIX))
+}
+
+/// A photo uploaded into a shared album shown under its post there, as icloud.com files an
+/// upload into one: the batch's post made (once; made already is as good), then the album read
+/// again so the photo shows. The photo itself is in the album already; a post Apple refuses
+/// leaves it there without one.
+async fn into_shared_album(
+    app: &AppHandle,
+    http: &reqwest::Client,
+    ck: &str,
+    params: &[(String, String)],
+    u: &quince_core::photos::Upload,
+) {
+    let Some(zone) = shared_zone(u.album.as_deref()) else {
+        return;
+    };
+    let album = {
+        let data = app.state::<Data>();
+        let library = data.0.lock().await;
+        library
+            .shared_albums()
+            .ok()
+            .and_then(|all| all.into_iter().find(|a| a.zone == zone))
+    };
+    let Some(album) = album else {
+        return;
+    };
+    let place = quince_icloud::shared_collections::Place {
+        database: if album.owned() {
+            quince_icloud::cloudkit::Database::Private
+        } else {
+            quince_icloud::cloudkit::Database::Shared
+        },
+        zone: album.zone.clone(),
+        owner: album.owner.clone(),
+    };
+    if let Err(e) = quince_icloud::shared_collections::post(
+        http,
+        ck,
+        params.to_vec(),
+        &place,
+        &u.batch,
+        u.added_at * 1000,
+    )
+    .await
+    {
+        quiet!("photos upload: the shared album's post wasn't made: {e}");
     }
 }
 
@@ -3657,6 +3852,9 @@ async fn into_album(
     let Some(album) = u.album.as_deref() else {
         return;
     };
+    if shared_zone(Some(album)).is_some() {
+        return into_shared_album(app, http, ck, params, u).await;
+    }
     let _one = crate::PHOTOS_PASS.lock().await;
     let data = app.state::<Data>();
     let last = {
@@ -4263,4 +4461,137 @@ mod tests {
         assert_eq!(video_type(b"\0\0\0\x18ftypmp42"), "video/mp4");
         assert_eq!(video_type(b""), "video/mp4");
     }
+}
+
+/// Where unfinished downloads of albums and the library are remembered, so Resume goes on in
+/// the same folder.
+fn photo_download_journal(app: &AppHandle) -> quince_backup::photo_download::Journal {
+    quince_backup::photo_download::Journal::new(crate::state_dir(app).join("photo-downloads"))
+}
+
+/// Save an album, or the whole library (`album` `None`), into a folder: the one just chosen
+/// (`folder`), or — `None`, to Resume — the one it went into before. Progress arrives as
+/// `quince://download` events, as a Drive folder's does; the answer is what was saved, what
+/// was not, and whether it can be gone on with (see `quince_backup::photo_download`).
+///
+/// The album's name, and so its folder's, is the library's, never the window's.
+#[tauri::command]
+pub async fn photos_download(
+    app: AppHandle,
+    batch: String,
+    album: Option<String>,
+    folder: Option<String>,
+    auth: State<'_, Auth>,
+    data: State<'_, Data>,
+) -> UiResult<quince_backup::folder_download::DownloadReport> {
+    use quince_backup::{folder_download, photo_download};
+    use tauri::Emitter;
+    let journal = photo_download_journal(&app);
+    let key = photo_download::Journal::key(album.as_deref());
+    let (into, title) = match folder {
+        Some(folder) => {
+            crate::grants::take_write(&folder)?;
+            let title = match &album {
+                Some(id) => data
+                    .0
+                    .read(quince_core::Library::albums)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .find(|a| &a.id == id && !a.folder)
+                    .map(|a| a.name)
+                    .ok_or("That album is no longer in iCloud Photos.")?,
+                None => photo_download::LIBRARY_FOLDER.to_string(),
+            };
+            (PathBuf::from(folder), title)
+        }
+        None => {
+            let record = journal.load(&key).ok_or("Choose where to save it again.")?;
+            (record.into, record.title)
+        }
+    };
+    let fresh = crate::downloads_by_key()
+        .lock()
+        .is_ok_and(|mut k| k.insert(key.clone()));
+    if !fresh {
+        return Err("That is downloading already.".into());
+    }
+    let stop = folder_download::Stop::default();
+    crate::downloads_running()
+        .lock()
+        .map(|mut m| m.insert(batch.clone(), stop.clone()))
+        .ok();
+    let emit: folder_download::Emit = {
+        let app = app.clone();
+        std::sync::Arc::new(move |event| {
+            app.emit(folder_download::DOWNLOAD, &event).ok();
+        })
+    };
+    let report = async {
+        let service = crate::cloudkit_context(&auth).await?;
+        let request = photo_download::Request {
+            batch: &batch,
+            title: &title,
+            album: album.as_deref(),
+            into: &into,
+            journal: Some(&journal),
+        };
+        quince_record::because(
+            quince_record::Why::Saved,
+            photo_download::run(&data.0, &service, request, emit, &stop),
+        )
+        .await
+    }
+    .await;
+    crate::downloads_running()
+        .lock()
+        .map(|mut m| m.remove(&batch))
+        .ok();
+    crate::downloads_by_key()
+        .lock()
+        .map(|mut k| k.remove(&key))
+        .ok();
+    report
+}
+
+/// A download of an album or the library left unfinished, for the window to offer to go on
+/// with.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnfinishedPhotosDownload {
+    key: String,
+    title: String,
+    album: Option<String>,
+    /// Its folder, while it is there.
+    saved: Vec<String>,
+}
+
+/// Downloads of albums and the library that did not finish, oldest first.
+#[tauri::command]
+pub async fn photos_downloads_unfinished(app: AppHandle) -> Vec<UnfinishedPhotosDownload> {
+    let running = crate::downloads_by_key()
+        .lock()
+        .map(|k| k.clone())
+        .unwrap_or_default();
+    photo_download_journal(&app)
+        .unfinished()
+        .into_iter()
+        .filter(|r| !running.contains(&r.key))
+        .map(|r| UnfinishedPhotosDownload {
+            saved: std::fs::symlink_metadata(&r.folder)
+                .is_ok()
+                .then(|| r.folder.to_string_lossy().into_owned())
+                .into_iter()
+                .collect(),
+            key: r.key,
+            title: r.title,
+            album: r.album,
+        })
+        .collect()
+}
+
+/// No longer offer to go on with a download of an album or the library; what it saved stays.
+#[tauri::command]
+pub async fn photos_download_forget(app: AppHandle, key: String) {
+    photo_download_journal(&app).forget(&key);
 }

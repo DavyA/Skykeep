@@ -118,6 +118,9 @@ export type DownloadEvent = {
 };
 
 /** What a download into Downloads came to. */
+/** A download of an album or the library left unfinished. */
+export type UnfinishedPhotosDownload = { key: string; title: string; album: string | null; saved: string[] };
+
 export type DownloadReport = {
   /** What it is known by: downloading the same again resumes it. */
   key: string;
@@ -242,7 +245,22 @@ export const api = {
   eventAlerts: (guid: string) => invoke<number[]>("event_alerts", { guid }),
   /** An event's guests and their answers, the organizer first. Read only. */
   eventGuests: (guid: string) => invoke<Guest[]>("event_guests", { guid }),
+  /** Calendar's inbox: invitations, updates, cancellations, guests' answers, newest first. */
+  calendarInbox: () => invoke<InboxItem[]>("calendar_inbox"),
+  /** Answer an invitation; for one of a repeating series, for it alone or for all of them. */
+  eventReply: (guid: string, answer: Answer, scope?: "this" | "all") =>
+    invoke<void>("event_reply", { guid, answer, scope: scope ?? null }),
+  /** A notification taken out of the inbox (its OK). */
+  inboxDismiss: (guid: string) => invoke<void>("inbox_dismiss", { guid }),
   eventRepeat: (guid: string) => invoke<EventRepeat | null>("event_repeat", { guid }),
+  /** The files attached to an event, as Apple holds them. */
+  eventAttachments: (guid: string) => invoke<EventAttachment[]>("event_attachments", { guid }),
+  /** An attachment fetched and opened in the app this computer uses for it. */
+  eventAttachmentOpen: (guid: string, id: string) => invoke<void>("event_attachment_open", { guid, id }),
+  /** A file chosen in the system's dialog attached; answers the event's attachments after. */
+  eventAttachFile: (guid: string, path: string) => invoke<EventAttachment[]>("event_attach_file", { guid, path }),
+  /** A file taken off an event: at once here, at Apple behind. */
+  eventDetach: (guid: string, id: string, name: string) => invoke<void>("event_detach", { guid, id, name }),
   /** Whether an event shows as free rather than busy (Calendar's Show As), as Apple holds it. */
   eventFree: (guid: string) => invoke<boolean>("event_free", { guid }),
   eventDelete: (guid: string, scope?: EventScope) => invoke<void>("event_delete", { guid, scope: scope ?? null }),
@@ -317,6 +335,9 @@ export const api = {
   photosSetLibrary: (which: PhotoLibrary) => invoke<void>("photos_set_library", { which }),
   /** Shared albums, made or joined, newest first — from Apple each time. */
   photosSharedAlbums: () => invoke<SharedAlbum[]>("photos_shared_albums"),
+  /** Library photos added to a shared album this account made: shown there at once, copied by
+   * Apple behind. Answers the photos added (any the album had already are left out). */
+  photosSharedAlbumAdd: (zone: string, ids: string[]) => invoke<Photo[]>("photos_shared_album_add", { zone, ids }),
   /** The Hidden album unlocked with the Apple ID password; refused with why (wrong, or a wait). */
   photosUnlockHidden: (password: string) => invoke<void>("photos_unlock_hidden", { password }),
   photosLockHidden: () => invoke<void>("photos_lock_hidden"),
@@ -349,9 +370,15 @@ export const api = {
   photosAlbumCreate: (name: string, parent?: string, folder?: boolean) =>
     invoke<PhotoAlbum>("photos_album_create", { name, parent: parent ?? null, folder: folder ?? false }),
   photosAlbumRename: (id: string, name: string) => invoke<void>("photos_album_rename", { id, name }),
-  photosAlbumDelete: (id: string) => invoke<void>("photos_album_delete", { id }),
+  /** Answers what went (a folder goes with what is in it), for Undo to bring back. */
+  photosAlbumDelete: (id: string) => invoke<DeletedAlbum[]>("photos_album_delete", { id }),
+  /** Undo of Delete Album: the same albums back, with their photos where they were. */
+  photosAlbumRestore: (deleted: DeletedAlbum[]) => invoke<void>("photos_album_restore", { deleted }),
   photosAlbumAdd: (album: string, ids: string[]) => invoke<void>("photos_album_add", { album, ids }),
-  photosAlbumRemove: (album: string, ids: string[]) => invoke<void>("photos_album_remove", { album, ids }),
+  /** Answers where each photo was in the album, for Undo to put it back there. */
+  photosAlbumRemove: (album: string, ids: string[]) => invoke<[string, number][]>("photos_album_remove", { album, ids }),
+  /** Undo of Remove from Album: each photo back at the position it had. */
+  photosAlbumPutBack: (album: string, items: [string, number][]) => invoke<void>("photos_album_put_back", { album, items }),
   photosUploadCancel: (ids: string[], batch?: string) =>
     invoke<void>("photos_upload_cancel", { ids, batch: batch ?? null }),
   /** New Calendar: Apple's next unused colour; a name already in use is refused. */
@@ -527,6 +554,17 @@ export const api = {
   /** Stop a download — a whole batch, or the batches these files are in. What arrived stays. */
   driveDownloadCancel: (ids: string[], batch?: string) =>
     invoke<void>("drive_download_cancel", { ids, batch: batch ?? null }),
+  /**
+   * An album, or the whole library (`album` null), saved into `folder` (just chosen), or —
+   * `folder` null — Resumed in the folder it went into before. Progress arrives as DOWNLOAD
+   * events under `batch`; cancelled with driveDownloadCancel, as a Drive folder's download.
+   */
+  photosDownload: (batch: string, album: string | null, folder: string | null) =>
+    invoke<DownloadReport>("photos_download", { batch, album, folder }),
+  /** Downloads of albums and the library that did not finish, oldest first. */
+  photosDownloadsUnfinished: () => invoke<UnfinishedPhotosDownload[]>("photos_downloads_unfinished"),
+  /** No longer offer to resume this download of Photos; what it saved stays. */
+  photosDownloadForget: (key: string) => invoke<void>("photos_download_forget", { key }),
   /** The files opened most recently, newest first. */
   driveRecents: () => invoke<RecentItem[]>("drive_recents"),
   /**
@@ -636,6 +674,9 @@ type EventWrite = {
   base?: CalendarEvent;
 };
 
+/** A file attached to an event (the engine's `Attachment`). */
+export type EventAttachment = { id: string; name: string; size: number | null; mime: string | null };
+
 /** Someone invited to an event. `status` is "pending" until they answer. */
 export type Guest = {
   name: string | null;
@@ -643,6 +684,28 @@ export type Guest = {
   status: "accepted" | "declined" | "tentative" | "pending";
   isMe: boolean;
   isOrganizer: boolean;
+};
+
+/** An answer to an invitation: Accept, Maybe, Decline. */
+export type Answer = "accepted" | "tentative" | "declined";
+
+/** One notification in Calendar's inbox, about an event (the engine's `InboxItem`). */
+export type InboxItem = {
+  guid: string;
+  kind: "invitation" | "update" | "cancelled" | "reply" | "added" | "changed" | "deleted";
+  eventGuid: string;
+  calendarGuid: string | null;
+  title: string;
+  startsAt: number | null;
+  endsAt: number | null;
+  allDay: boolean;
+  timezone: string | null;
+  from: string | null;
+  fromEmail: string | null;
+  /** A guest's answer, for a reply. */
+  answer: Answer | null;
+  /** When it came, unix seconds. */
+  at: number;
 };
 
 /** How an event repeats, in icloud.com's words (the engine's `EventRepeat`). Beyond every N of
@@ -978,6 +1041,10 @@ export type SharedAlbum = {
   /** Its newest photo, for its picture. */
   cover: string | null;
 };
+
+/** An album or folder just deleted, as Undo brings it back: the album, and its photos where
+ *  each was. */
+export type DeletedAlbum = { album: PhotoAlbum; items: [string, number][] };
 
 export type PhotoAlbum = {
   id: string;
@@ -1463,6 +1530,29 @@ export type ReminderSmartList = {
   filter: string | null;
 };
 
+/** A custom smart list's rules as its editor sets them (quince-core `smart_rules`): Apple's
+ *  filter read into the rules Reminders offers; `kept` names rules set elsewhere (a place)
+ *  that stay exactly as they are. Days are `YYYY-MM-DD`; lists are record names. */
+export type SmartRules = {
+  matchAll: boolean;
+  tags: { any: boolean; untagged: boolean; include: string[]; exclude: string[]; matchAll: boolean } | null;
+  date: SmartDate | null;
+  time: "any" | "morning" | "afternoon" | "evening" | "night" | "noTime" | null;
+  flagged: boolean;
+  priorities: ("high" | "medium" | "low" | "none")[];
+  lists: { include: string[]; exclude: string[] } | null;
+  kept: string[];
+};
+export type SmartUnit = "hour" | "day" | "week" | "month" | "year";
+export type SmartDate =
+  | { kind: "any" }
+  | { kind: "noDate" }
+  | { kind: "today"; pastDue: boolean }
+  | { kind: "on" | "before" | "after"; day: string }
+  | { kind: "between"; from: string; to: string }
+  | { kind: "next"; count: number; unit: SmartUnit; pastDue: boolean }
+  | { kind: "past"; count: number; unit: SmartUnit };
+
 /** What a custom smart list holds now, and any part of its rules not read here. */
 type SmartListContents = { reminders: Reminder[]; unknown: string[] };
 
@@ -1486,6 +1576,11 @@ export const remindersApi = {
   /** Tags by reminder and smart-list counts, in one read. */
   extras: () => invoke<ReminderExtras>("reminder_extras"),
   inSmartList: (guid: string) => invoke<SmartListContents>("reminders_in_smart_list", { guid }),
+  smartRules: (guid: string) => invoke<SmartRules>("reminder_smart_rules", { guid }),
+  /** Make a custom smart list (no guid) or change one; answers its name. Shown at once, sent behind. */
+  smartListSave: (guid: string | null, title: string, rules: SmartRules, colour: string | null, emblem: string | null) =>
+    invoke<string>("reminder_smart_list_save", { guid, title, rules, colour, emblem }),
+  smartListDelete: (guid: string) => invoke<void>("reminder_smart_list_delete", { guid }),
   tagAdd: (guid: string, name: string) => invoke<void>("reminder_tag_add", { guid, name }),
   tagRemove: (guid: string, name: string) => invoke<void>("reminder_tag_remove", { guid, name }),
   /** A link, or null to clear it. */
